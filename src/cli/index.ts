@@ -86,7 +86,8 @@ QUERIES (services received)
 
 ISSUING
   issue --customer X --amount V [--description T]   Issues an invoice
-        [--rps N] [--series S] [--competence D]
+        [--rps N] [--series S] [--competence D]   (competence defaults to today)
+        [--download DIR]                  national: saves the XML and the DANFSe (PDF) after issuing
         [--item 01.09] [--cnae N] [--nbs N] [--rate 3.07]
         [--csll V] [--inss V] [--income-tax V] [--notes T] [--confirm]
   cancel --number N --reason 1..5 [--confirm]       Cancels an invoice
@@ -142,6 +143,7 @@ NATIONAL ISSUER (Sistema Nacional NFS-e — mandatory for Simples from 2026-11-0
   replace --key K --reason 01..05|99 [--text T] --customer … --amount … --dps N [--confirm]
                                                     Issue an invoice that replaces another (national)
   issue-batch --file notas.json [--confirm] [--concurrency N] [--per-second N]
+                                                    [--download DIR]
                                                     Issue many invoices from a JSON array (safe to repeat)
   national-received [--from NSU]                   Invoices others issued against your CNPJ (services taken)
   national-rates --item 01.09.02.001 [--date D]     The city's ISS rate and special regimes for a service
@@ -184,6 +186,7 @@ const options = {
   protocol: { type: "string" },
   export: { type: "boolean", default: false },
   out: { type: "string" },
+  download: { type: "string" },
   file: { type: "string" },
   as: { type: "string" },
   action: { type: "string" },
@@ -900,7 +903,7 @@ async function runNationalCommand(
 
     case "issue": {
       if (!viaNational) return false;
-      const rps = buildRpsFromCli(values);
+      const rps = buildRpsFromCli(values, { national: true });
       const profile = new ProfileRepository().load();
       const number = values.dps ?? String(Math.floor(Date.now() / 1000));
       const issueOptions = {
@@ -933,6 +936,7 @@ async function runNationalCommand(
       );
       printNational(outcome.nfse, values);
       for (const alert of outcome.alerts) console.log(`⚠ [${alert.code}] ${alert.message}`);
+      if (values.download) await saveNationalDocuments(outcome.nfse, values.download);
       return true;
     }
 
@@ -953,9 +957,14 @@ async function runNationalCommand(
       if (!values.confirm) {
         // Valida e monta todas as DPS sem enviar: o mesmo que `issueMany` faz antes de começar.
         invoices.forEach((invoice) => client.previewIssue(invoice));
-        console.log(`${invoices.length} invoice(s) are valid and unique. Nothing was sent.`);
+        const total = invoices.reduce((sum, invoice) => sum + Number(invoice.serviceAmount), 0);
+        console.log(`${invoices.length} invoice(s) are valid and unique, R$ ${total.toFixed(2)} in total. Nothing was sent.`);
         for (const [i, invoice] of invoices.entries()) {
-          console.log(`  ${String(i).padStart(3)}  DPS ${invoice.number}  R$ ${invoice.serviceAmount}  ${invoice.taker.legalName}`);
+          const competence = invoice.competenceDate ? isoDate(new Date(invoice.competenceDate)) : "today";
+          console.log(
+            `  ${String(i).padStart(3)}  DPS ${invoice.number}  R$ ${Number(invoice.serviceAmount).toFixed(2).padStart(10)}  ` +
+              `${competence}  ${invoice.taker.legalName}\n       ${invoice.description ?? invoice.profile?.defaultDescription ?? "(no description)"}`,
+          );
         }
         console.log("\nRepeat with --confirm to actually issue. Repeating the same file later is safe.");
         return true;
@@ -970,6 +979,9 @@ async function runNationalCommand(
         },
       });
       const failed = results.filter((r) => r.status === "failed" || r.status === "skipped");
+      if (values.download) {
+        for (const r of results) if ("nfse" in r) await saveNationalDocuments(r.nfse, values.download);
+      }
       if (values.json) {
         console.log(
           JSON.stringify(
@@ -1095,6 +1107,19 @@ function parseNationalNfseSafe(xml: string): NationalNfse | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Guarda o XML e gera o DANFSe a partir dele, offline: o PDF do ADN costuma dar
+ * NOT_FOUND logo depois de emitir, e o XML devolvido pela emissão já basta.
+ */
+async function saveNationalDocuments(nfse: NationalNfse, directory: string): Promise<void> {
+  const xmlTarget = documentTarget(directory, nfse.accessKey, "xml");
+  const pdfTarget = documentTarget(directory, nfse.accessKey, "pdf");
+  mkdirSync(dirname(xmlTarget), { recursive: true });
+  writeFileSync(xmlTarget, nfse.xml);
+  writeFileSync(pdfTarget, Buffer.from(await renderDanfse(nfse.xml, {})));
+  console.error(`Saved: ${xmlTarget}\n       ${pdfTarget}`);
 }
 
 function printNational(nfse: NationalNfse, values: CliValues): void {
@@ -1621,7 +1646,12 @@ function buildAddress(values: CliValues): Address | undefined {
   };
 }
 
-function buildRpsFromCli(values: CliValues): Rps {
+/**
+ * `national`: ME/EPP apurada pelo Simples e sem retenção de ISS não envia alíquota na DPS
+ * (RN 657, E0625), então `--rate` é opcional. O `buildRps` a exige por causa do GissOnline;
+ * o placeholder 0 fica só no espelho e nunca chega ao XML (mesma regra do `NfseClient`).
+ */
+function buildRpsFromCli(values: CliValues, options: { national?: boolean } = {}): Rps {
   if (!values.customer || !values.amount) {
     throw new Error("Provide --customer (tax id or alias) and --amount");
   }
@@ -1634,14 +1664,21 @@ function buildRpsFromCli(values: CliValues): Rps {
     );
   }
 
-  return buildRps(new ProfileRepository().load(), {
+  const profile = new ProfileRepository().load();
+  const rateIsOptional =
+    options.national === true &&
+    profile.simplesNacionalOptant === 1 &&
+    profile.issWithheld !== 1 &&
+    (profile.simplesApportionment ?? 1) === 1;
+
+  return buildRps(profile, {
     taker: ContactRepository.asServiceTaker(contact),
     serviceAmount: Number(values.amount),
     description: values.description,
     competenceDate: values.competence,
     rpsNumber: values.rps,
     series: values.series,
-    rate: values.rate ? Number(values.rate) : undefined,
+    rate: values.rate ? Number(values.rate) : rateIsOptional ? 0 : undefined,
     csll: values.csll ? Number(values.csll) : undefined,
     inss: values.inss ? Number(values.inss) : undefined,
     incomeTax: values["income-tax"] ? Number(values["income-tax"]) : undefined,
@@ -1658,12 +1695,14 @@ function issueSummary(values: CliValues, rps: Rps): string {
   const lines = [
     `Customer:      ${rps.taker?.legalName} (${rps.taker?.cnpj ?? rps.taker?.cpf})`,
     `Amount:        R$ ${Number(values.amount).toFixed(2)}`,
-    `Competence:    ${isoDate(rps.competenceDate)}`,
+    `Competence:    ${isoDate(rps.competenceDate)}${values.competence ? "" : " (today; --competence D to change)"}`,
     `Description:   ${rps.service.description}`,
     `LC 116 item:   ${rps.service.serviceListItem}`,
     `CNAE:          ${rps.service.cnaeCode ?? "—"}`,
     `NBS:           ${rps.service.nbsCode ?? "—"}`,
-    `Rate:          ${rps.service.amounts.rate ?? "—"}%`,
+    rps.service.amounts.rate === 0 && !values.rate
+      ? "Rate:          not sent (Simples, ISS not withheld)"
+      : `Rate:          ${rps.service.amounts.rate ?? "—"}%${values.rate && rps.service.issWithheld !== 1 ? " (mirror only: the national DPS carries no rate without withholding)" : ""}`,
     `ISS withheld:  ${rps.service.issWithheld === 1 ? "yes" : "no"}`,
   ];
   if (rps.identification) {

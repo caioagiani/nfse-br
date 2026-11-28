@@ -277,8 +277,8 @@ accountants:
 
 - **No ISS rate in the DPS.** `pAliq` is forbidden without withholding (RN 657, `E0625`) and
   required only with it (minimum 1,8%). Leave it out, and do not repeat a rate in the additional
-  information: the invoice's tax is the DAS, not a rate printed on it. `--rate` is still required by
-  the CLI's own validation, but it does not go into the DPS.
+  information: the invoice's tax is the DAS, not a rate printed on it. `--rate` is optional for an
+  ME/EPP without withholding; if you pass it, it only shows in the preview and never goes into the DPS.
 - **`IBSCBS` group left out.** It is optional for Simples optants until 2027 (Annex VI v1.04.01).
   The SEFIN accepted the invoice without it.
 - **`totTrib`**: an ME/EPP must send `pTotTribSN`, never `indTotTrib` (`E0712`).
