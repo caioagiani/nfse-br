@@ -1,3 +1,10 @@
+# [2.5.0-next.13](https://github.com/[secure]/nfse-br/compare/v2.5.0-next.12...v2.5.0-next.13) (2026-11-28)
+
+
+### Features
+
+* **cli:** optional --rate and --download for the national issuer ([5ebf145](https://github.com/[secure]/nfse-br/commit/5ebf1455884de7d62f477a478c255fe333131334))
+
 # [2.5.0-next.12](https://github.com/[secure]/nfse-br/compare/v2.5.0-next.11...v2.5.0-next.12) (2026-11-14)
 
 # [2.5.0-next.11](https://github.com/[secure]/nfse-br/compare/v2.5.0-next.10...v2.5.0-next.11) (2026-11-14)
