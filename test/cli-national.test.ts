@@ -5,7 +5,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -156,11 +156,19 @@ describe("CLI — comandos nacionais contra um servidor local", () => {
       ]),
     );
 
+    it("a prévia mostra descrição, competência e o total", async () => {
+      const result = await run("issue-batch", "--file", file);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /R\$ 300\.00 in total/);
+      assert.match(result.stdout, /Recarga A/);
+      assert.match(result.stdout, /today/);
+    });
+
     it("sem --confirm valida a lista e não envia nada", async () => {
       seen.length = 0;
       const result = await run("issue-batch", "--file", file);
       assert.equal(result.status, 0, result.stderr);
-      assert.match(result.stdout, /2 invoice\(s\) are valid and unique\. Nothing was sent/);
+      assert.match(result.stdout, /2 invoice\(s\) are valid and unique, R\$ 300\.00 in total\. Nothing was sent/);
       assert.equal(seen.length, 0);
     });
 
@@ -223,6 +231,46 @@ describe("CLI — comandos nacionais contra um servidor local", () => {
       assert.match((await run("manifest", "--key", key)).stderr, /--as provider\|taker\|intermediary/);
       assert.match((await run("manifest", "--key", key, "--as", "taker")).stderr, /--action confirm\|reject/);
       assert.match((await run("manifest", "--key", key, "--as", "taker", "--action", "reject")).stderr, /`reason`/);
+    });
+  });
+
+  describe("issue — alíquota", () => {
+    const base = ["issue", "--issuer", "nacional", "--customer", "y", "--amount", "100", "--description", "Recarga", "--dps", "31"];
+
+    it("ME/EPP sem retenção emite a prévia sem --rate e a DPS não leva pAliq", async () => {
+      const added = await run("customer-add", "--tax-id", "52884617000110", "--name", "Cli Ltda", "--alias", "y");
+      assert.equal(added.status, 0, added.stderr);
+      const summary = await run(...base);
+      assert.equal(summary.status, 0, summary.stderr);
+      assert.match(summary.stdout, /Rate:\s+not sent/);
+      const xml = await run(...base, "--xml");
+      assert.equal(xml.status, 0, xml.stderr);
+      assert.doesNotMatch(xml.stdout, /pAliq/);
+    });
+
+    it("com --rate a prévia avisa que a alíquota não vai na DPS", async () => {
+      const summary = await run(...base, "--rate", "3.22");
+      assert.equal(summary.status, 0, summary.stderr);
+      assert.match(summary.stdout, /3\.22%.*mirror only/);
+      const xml = await run(...base, "--rate", "3.22", "--xml");
+      assert.doesNotMatch(xml.stdout, /pAliq/);
+    });
+  });
+
+  describe("issue --download", () => {
+    it("guarda o XML e o DANFSe da nota emitida", async () => {
+      const out = join(dir, "downloads");
+      handler = (url, method) => {
+        if (method === "GET" && url.startsWith("/sefin/dps/")) return { status: 404, json: {} };
+        if (method === "POST" && url === "/sefin/nfse") return { status: 201, json: { nfseXmlGZipB64: packXml(NFSE_XML) } };
+        return undefined;
+      };
+      await run("customer-add", "--tax-id", "52884617000110", "--name", "Cli Ltda", "--alias", "z");
+      const result = await run("issue", "--issuer", "nacional", "--customer", "z", "--amount", "100", "--description", "Recarga", "--dps", "41", "--confirm", "--download", out);
+      assert.equal(result.status, 0, result.stderr);
+      const files = readdirSync(out);
+      assert.ok(files.some((f) => f.endsWith(".xml")), files.join());
+      assert.ok(files.some((f) => f.endsWith(".pdf")), files.join());
     });
   });
 

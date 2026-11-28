@@ -40,7 +40,7 @@ national-pdf national-xml national-docs national-received national-rates issue-b
     batch|purchased-batch|purchased-protocol) opts="--protocol" ;;
     purchased-number) opts="--from --to --number --series" ;;
     issue)           opts="--customer --amount --description --competence --rps --series \
---item --cnae --nbs --rate --csll --inss --income-tax --notes --confirm" ;;
+--item --cnae --nbs --rate --csll --inss --income-tax --notes --download --confirm" ;;
     cancel)          opts="--number --reason --confirm" ;;
     replace)         opts="--number --key --dps --text --reason --customer --amount --description --confirm" ;;
     customers|suppliers) opts="--sync --from --to" ;;
@@ -60,7 +60,7 @@ national-pdf national-xml national-docs national-received national-rates issue-b
     national-received) opts="--from" ;;
     national-rates)  opts="--item --date" ;;
     manifest)        opts="--key --as --action --reason --text --confirm" ;;
-    issue-batch)     opts="--file --confirm --concurrency --per-second" ;;
+    issue-batch)     opts="--file --confirm --concurrency --per-second --download" ;;
     danfse)          opts="--event --status --out" ;;
     messages)        opts="--id --unread --attachment --out --city" ;;
     message)         opts="--subject --text --city --confirm" ;;

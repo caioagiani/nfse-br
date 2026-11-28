@@ -115,7 +115,7 @@ describe("CLI — fluxo offline com certificado de teste", () => {
   });
 
   it("issue sem alíquota falha antes do envio, com código VALIDATION", () => {
-    const result = run("issue", "--customer", "teste", "--amount", "1500", "--description", "Software");
+    const result = run("issue", "--issuer", "giss", "--customer", "teste", "--amount", "1500", "--description", "Software");
     assert.equal(result.status, 1);
     assert.match(result.stderr, /E163/);
     assert.match(result.stderr, /code: VALIDATION/);

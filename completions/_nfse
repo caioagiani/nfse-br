@@ -120,6 +120,7 @@ _nfse() {
             '--inss[INSS withheld]:amount:' \
             '--income-tax[Income tax withheld]:amount:' \
             '--notes[Additional information]:text:' \
+            '--download[Save XML and DANFSe in this directory after issuing]:directory:_files -/' \
             '--confirm[Actually issue it]'
           ;;
         cancel)
@@ -195,7 +196,7 @@ _nfse() {
           _arguments $global_opts '--key[Access key]:key:' '--as[Your role]:role:(provider taker intermediary)' '--action[Action]:action:(confirm reject)' '--reason[Rejection reason]:reason:(1 2 3 4 5 9)' '--text[Justification]:text:' '--confirm[Register the event]'
           ;;
         issue-batch)
-          _arguments $global_opts '--file[JSON array of invoices]:file:_files -g "*.json"' '--confirm[Actually issue]' '--concurrency[Parallel requests]:n:' '--per-second[Rate limit]:n:'
+          _arguments $global_opts '--file[JSON array of invoices]:file:_files -g "*.json"' '--confirm[Actually issue]' '--concurrency[Parallel requests]:n:' '--per-second[Rate limit]:n:' '--download[Save XML and DANFSe in this directory]:directory:_files -/'
           ;;
         danfse)
           _arguments $global_opts '*--event[Event XML of the invoice]:event:_files -g "*.xml"' \
